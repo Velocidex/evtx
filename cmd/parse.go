@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"io"
 	"os"
 
 	"github.com/Velocidex/ordereddict"
@@ -17,6 +17,9 @@ var (
 
 	parse_output_file = parse.Flag("output", "File to write json in").
 				OpenFile(os.O_RDWR|os.O_CREATE|os.O_TRUNC, os.FileMode(0666))
+
+	parse_format = parse.Flag("format", "Output format: json (indented) or jsonl (one event per line).").
+			Default("json").Enum("json", "jsonl")
 
 	parse_file_message_file = parse.Flag("messagedb", "Path to messages database.").
 				String()
@@ -38,9 +41,30 @@ type parsingContext struct {
 	resolver evtx.MessageResolver
 }
 
+func writeEvent(output io.Writer, event *ordereddict.Dict, format string, prettyNewline bool) error {
+	if format == "jsonl" {
+		return json.NewEncoder(output).Encode(event)
+	}
+
+	data, err := json.MarshalIndent(event, " ", " ")
+	if err != nil {
+		return err
+	}
+	if prettyNewline {
+		data = append(data, '\n')
+	}
+	_, err = output.Write(data)
+	return err
+}
+
 func (self *parsingContext) Parse() {
 	chunks, err := evtx.GetChunks(*parse_file)
 	kingpin.FatalIfError(err, "Getting chunks")
+
+	output := os.Stdout
+	if *parse_output_file != nil {
+		output = *parse_output_file
+	}
 
 	count := 0
 	for _, chunk := range chunks {
@@ -72,12 +96,8 @@ func (self *parsingContext) Parse() {
 				if count > *number_of_records {
 					return
 				}
-				serialized, _ := json.MarshalIndent(event, " ", " ")
-				if *parse_output_file == nil {
-					fmt.Println(string(serialized))
-				} else {
-					(*parse_output_file).Write(serialized)
-				}
+				err := writeEvent(output, event, *parse_format, *parse_output_file == nil)
+				kingpin.FatalIfError(err, "Writing event")
 			}
 		}
 	}
