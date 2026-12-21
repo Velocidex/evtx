@@ -87,8 +87,17 @@ func NormalizeEventData(expanded interface{}) {
 		return
 	}
 
-	data_array, ok := data_tag.([]interface{})
-	if !ok {
+	var data_array []interface{}
+	switch t := data_tag.(type) {
+	case []interface{}:
+		data_array = t
+
+	// An EventData with a single <Data> element is expanded to that
+	// element instead of to a list of one.
+	case *ordereddict.Dict:
+		data_array = []interface{}{t}
+
+	default:
 		return
 	}
 
