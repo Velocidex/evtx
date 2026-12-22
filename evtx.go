@@ -411,7 +411,7 @@ func (self *ParseContext) ConsumeUint64() uint64 {
 }
 
 func (self *ParseContext) ConsumeBytes(size int) []byte {
-	if self.offset+size > len(self.buff) {
+	if size < 0 || self.offset < 0 || self.offset > len(self.buff) || size > len(self.buff)-self.offset {
 		return nil
 	}
 
@@ -490,32 +490,49 @@ func (self *ParseContext) ConsumeSysTime(size int) string {
 	return result.String()
 }
 
+func (self *ParseContext) arrayEnd(size int) int {
+	if size < 0 || self.offset < 0 || self.offset > len(self.buff) {
+		return self.offset
+	}
+	remaining := len(self.buff) - self.offset
+	if size > remaining {
+		return len(self.buff)
+	}
+	return self.offset + size
+}
+
 func (self *ParseContext) ConsumeUnit16Array(size int) []uint16 {
 	uint16array := []uint16{}
 
+	end := self.arrayEnd(size)
 	index := self.offset
-	for index+2 < len(self.buff) {
+	for index >= 0 && index <= end-2 {
 		value := binary.LittleEndian.Uint16((self.buff[index : index+2]))
 		uint16array = append(uint16array, value)
 		index += 2
 	}
 
 	// Still advance the offset as required to maintain alignment.
-	self.offset += size
+	if size > 0 {
+		self.offset += size
+	}
 
 	return uint16array
 }
 
 func (self *ParseContext) ConsumeUnit64Array(size int) []uint64 {
 	uint64array := []uint64{}
+	end := self.arrayEnd(size)
 	index := self.offset
-	for index+8 < len(self.buff) {
+	for index >= 0 && index <= end-8 {
 		value := binary.LittleEndian.Uint64((self.buff[index : index+8]))
 		uint64array = append(uint64array, value)
 		index += 8
 	}
 
-	self.offset += size
+	if size > 0 {
+		self.offset += size
+	}
 
 	return uint64array
 }
@@ -523,13 +540,16 @@ func (self *ParseContext) ConsumeUnit64Array(size int) []uint64 {
 func (self *ParseContext) ConsumeInt64hexArray(size int) []HexInt {
 	var result []HexInt
 
+	end := self.arrayEnd(size)
 	index := self.offset
-	for index+8 < len(self.buff) {
+	for index >= 0 && index <= end-8 {
 		value := binary.LittleEndian.Uint64((self.buff[index : index+8]))
 		result = append(result, HexInt(value))
 		index += 8
 	}
-	self.offset += size
+	if size > 0 {
+		self.offset += size
+	}
 
 	return result
 }
