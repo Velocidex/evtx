@@ -111,6 +111,9 @@ func NewEventRecord(ctx *ParseContext, chunk *Chunk) (*EventRecord, error) {
 	if string(self.Header.Magic[:]) != EVTX_EVENT_RECORD_MAGIC {
 		return nil, errors.New("Record does not have the right magic")
 	}
+	if self.Header.Size < EVTX_EVENT_RECORD_SIZE {
+		return nil, errors.New("Record size is smaller than event record header")
+	}
 
 	return self, nil
 }
@@ -171,6 +174,9 @@ func (self *Chunk) Parse(start_record_id int) ([]*EventRecord, error) {
 			return result, errors.New("Too many records in chunk")
 		}
 
+		if start_of_record < 0 || uint64(record.Header.Size) > uint64(len(ctx.buff)-start_of_record) {
+			return result, nil
+		}
 		ctx.SetOffset(start_of_record + int(record.Header.Size))
 	}
 	return result, nil
