@@ -307,6 +307,7 @@ func NewTemplate(id int) *TemplateNode {
 type ParseContext struct {
 	buff   []byte
 	offset int
+	depth  int
 
 	root *TemplateNode
 
@@ -570,6 +571,7 @@ func (self ParseContext) Copy() *ParseContext {
 	result := NewParseContext(self.chunk)
 	result.buff = self.buff
 	result.offset = self.offset
+	result.depth = self.depth + 1
 	result.knownIDs = self.knownIDs
 	return result
 }
@@ -839,6 +841,10 @@ func ParseTemplateInstance(ctx *ParseContext) bool {
 			arg_values[idx] = ctx.ConsumeSysTime(arg.argLen)
 
 		case 0x13: // SID
+			if arg.argLen < 8 {
+				ctx.SkipBytes(arg.argLen)
+				break
+			}
 			str := "S"
 			str += fmt.Sprintf("-%d", ctx.ConsumeUint8())
 
@@ -849,7 +855,10 @@ func ParseTemplateInstance(ctx *ParseContext) bool {
 			}
 
 			str += fmt.Sprintf("-%d", v_q)
-			for idx := 0; idx < arg.argLen-8; idx += 4 {
+			for subIdx := 0; subIdx < arg.argLen-8; subIdx += 4 {
+				if ctx.offset < 0 || ctx.offset+4 > len(ctx.buff) {
+					break
+				}
 				str += fmt.Sprintf("-%d", ctx.ConsumeUint32())
 			}
 			arg_values[idx] = str
@@ -928,7 +937,12 @@ func ParseOptionalSubstitution(ctx *ParseContext) bool {
 // When parsing the XML inside a template the elements has a slightly
 // different structure.
 // https://github.com/libyal/libevtx/blob/main/documentation/Windows%20XML%20Event%20Log%20(EVTX).asciidoc#414-element-start
+const maxBinXMLDepth = 64
+
 func ParseBinXML(ctx *ParseContext, template_context bool) {
+	if ctx.depth > maxBinXMLDepth {
+		return
+	}
 	debug("ParseBinXML\n")
 	keep_going := true
 
@@ -1002,10 +1016,10 @@ func GetChunks(fd io.ReadSeeker) ([]*Chunk, error) {
 	for offset := int64(header.HeaderBlockSize); true; offset += EVTX_CHUNK_SIZE {
 		chunk, err := NewChunk(fd, offset)
 		if err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, os.ErrNotExist) {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, os.ErrNotExist) {
 				break
 			}
-			continue
+			return result, err
 		}
 
 		if string(chunk.Header.Magic[:]) != EVTX_CHUNK_HEADER_MAGIC ||

@@ -1,7 +1,11 @@
 package evtx
 
 import (
+	"bytes"
 	"encoding/binary"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,5 +134,120 @@ func TestParseTemplateInstanceCapsForgedNumArguments(t *testing.T) {
 					"numArguments=%#x via the !pres branch", c.forgedArguments)
 			}
 		})
+	}
+}
+
+type failingChunkReader struct {
+	header []byte
+	pos    int64
+}
+
+func (f *failingChunkReader) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+		f.pos = offset
+	case io.SeekCurrent:
+		f.pos += offset
+	case io.SeekEnd:
+		f.pos = int64(len(f.header)) + offset
+	}
+	return f.pos, nil
+}
+
+func (f *failingChunkReader) Read(p []byte) (int, error) {
+	if f.pos < int64(len(f.header)) {
+		n := copy(p, f.header[f.pos:])
+		f.pos += int64(n)
+		return n, nil
+	}
+	return 0, errors.New("simulated persistent read error")
+}
+
+func TestGetChunksTerminatesOnPersistentError(t *testing.T) {
+	hdr := EVTXHeader{
+		MinorVersion:    1,
+		MajorVersion:    3,
+		HeaderBlockSize: 4096,
+	}
+	copy(hdr.Magic[:], EVTX_HEADER_MAGIC)
+	var buf bytes.Buffer
+	if err := binary.Write(&buf, binary.LittleEndian, &hdr); err != nil {
+		t.Fatal(err)
+	}
+	r := &failingChunkReader{header: buf.Bytes()}
+	done := make(chan error, 1)
+	go func() {
+		_, err := GetChunks(r)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected error from failingChunkReader, got nil")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("GetChunks looped forever on persistent read error")
+	}
+}
+
+func TestParseTemplateInstanceSIDBoundsAndLength(t *testing.T) {
+	// Build a minimal !pres template instance with 1 SID arg declaring argLen=65535
+	// while the chunk buffer ends right after the 8-byte SID header.
+	var buf bytes.Buffer
+	buf.WriteByte(0x01)
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))     // short_id
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))     // template_definition_data
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))     // numArguments (first read)
+	buf.Write(make([]byte, 16))                                // longGUID
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))     // templateBodyLen
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))     // numArguments (second read)
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(65535)) // argLen
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(0x13))  // argType = SID
+	buf.Write([]byte{1, 0, 0, 0, 0, 0, 0, 5})                  // S-1-5, zero sub-authorities in buffer
+
+	ctx := NewParseContext(&Chunk{})
+	ctx.buff = buf.Bytes()
+	done := make(chan bool, 1)
+	go func() {
+		done <- ParseTemplateInstance(ctx)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ParseTemplateInstance SID loop timed out")
+	}
+}
+
+func TestParseBinXMLStopsAtMaxDepth(t *testing.T) {
+	ctx := NewParseContext(&Chunk{})
+	ctx.depth = maxBinXMLDepth + 1
+	// Would loop or recurse if depth guard were absent.
+	ctx.buff = []byte{0x0C, 0x01, 1, 0, 0, 0}
+	ParseBinXML(ctx, !TemplateContext)
+	if ctx.offset != 0 {
+		t.Fatalf("expected depth guard to return immediately, offset=%d", ctx.offset)
+	}
+}
+
+func TestParseTemplateInstanceSIDShortArgLen(t *testing.T) {
+	var buf bytes.Buffer
+	buf.WriteByte(0x01)
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))
+	buf.Write(make([]byte, 16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(4))    // < 8 bytes
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(0x13)) // SID
+	buf.Write([]byte{1, 2, 3, 4})
+
+	ctx := NewParseContext(&Chunk{})
+	ctx.buff = buf.Bytes()
+	if !ParseTemplateInstance(ctx) {
+		t.Fatal("expected ParseTemplateInstance to return true")
+	}
+	if strings.Contains(ctx.CurrentTemplate().CurrentKey, "S-") {
+		t.Fatalf("unexpected SID key")
 	}
 }
