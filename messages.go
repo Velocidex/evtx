@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	expansion_re = regexp.MustCompile(`\%[0-9ntr]+`)
+	expansion_re = regexp.MustCompile(`\%(?:[0-9]+|[ntr])`)
 	parameter_re = regexp.MustCompile(`^\%\%([0-9]+)`)
 )
 
