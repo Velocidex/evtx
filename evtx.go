@@ -376,7 +376,7 @@ func NewParseContext(chunk *Chunk) *ParseContext {
 }
 
 func (self *ParseContext) ConsumeUint8() uint8 {
-	if self.offset+1 > len(self.buff) {
+	if !self.canConsume(1) {
 		return 0
 	}
 	result := self.buff[self.offset]
@@ -384,8 +384,12 @@ func (self *ParseContext) ConsumeUint8() uint8 {
 	return result
 }
 
+func (self *ParseContext) canConsume(n int) bool {
+	return n >= 0 && self.offset >= 0 && self.offset <= len(self.buff) && n <= len(self.buff)-self.offset
+}
+
 func (self *ParseContext) ConsumeUint16() uint16 {
-	if self.offset+2 > len(self.buff) {
+	if !self.canConsume(2) {
 		return 0
 	}
 
@@ -396,7 +400,7 @@ func (self *ParseContext) ConsumeUint16() uint16 {
 }
 
 func (self *ParseContext) ConsumeUint32() uint32 {
-	if self.offset+4 > len(self.buff) {
+	if !self.canConsume(4) {
 		return 0
 	}
 
@@ -407,7 +411,7 @@ func (self *ParseContext) ConsumeUint32() uint32 {
 }
 
 func (self *ParseContext) ConsumeUint64() uint64 {
-	if self.offset+8 > len(self.buff) {
+	if !self.canConsume(8) {
 		return 0
 	}
 
@@ -418,7 +422,7 @@ func (self *ParseContext) ConsumeUint64() uint64 {
 }
 
 func (self *ParseContext) ConsumeBytes(size int) []byte {
-	if size < 0 || self.offset < 0 || self.offset > len(self.buff) || size > len(self.buff)-self.offset {
+	if !self.canConsume(size) {
 		return nil
 	}
 
@@ -428,7 +432,7 @@ func (self *ParseContext) ConsumeBytes(size int) []byte {
 }
 
 func (self *ParseContext) ConsumeInt64() (ret int64) {
-	if self.offset+8 > len(self.buff) {
+	if !self.canConsume(8) {
 		return 0
 	}
 
@@ -440,8 +444,7 @@ func (self *ParseContext) ConsumeInt64() (ret int64) {
 }
 
 func (self *ParseContext) ConsumeInt32() (ret int32) {
-
-	if self.offset+4 > len(self.buff) {
+	if !self.canConsume(4) {
 		return 0
 	}
 
@@ -452,8 +455,7 @@ func (self *ParseContext) ConsumeInt32() (ret int32) {
 }
 
 func (self *ParseContext) ConsumeReal32() (ret float32) {
-
-	if self.offset+4 > len(self.buff) {
+	if !self.canConsume(4) {
 		return 0
 	}
 	ret = math.Float32frombits(
@@ -463,8 +465,7 @@ func (self *ParseContext) ConsumeReal32() (ret float32) {
 }
 
 func (self *ParseContext) ConsumeReal64() (ret float64) {
-
-	if self.offset+8 > len(self.buff) {
+	if !self.canConsume(8) {
 		return 0
 	}
 
@@ -476,8 +477,7 @@ func (self *ParseContext) ConsumeReal64() (ret float64) {
 }
 
 func (self *ParseContext) ConsumeSysTime(size int) string {
-
-	if self.offset+16 > len(self.buff) || size < 16 {
+	if !self.canConsume(16) || size < 16 {
 		return "SysTimeParsingError"
 	}
 
@@ -562,6 +562,13 @@ func (self *ParseContext) ConsumeInt64hexArray(size int) []HexInt {
 }
 
 func (self *ParseContext) SkipBytes(count int) {
+	if count <= 0 || self.offset < 0 || self.offset >= len(self.buff) {
+		return
+	}
+	if count > len(self.buff)-self.offset {
+		self.offset = len(self.buff)
+		return
+	}
 	self.offset += count
 }
 
