@@ -493,7 +493,7 @@ func (self *ParseContext) ConsumeSysTime(size int) string {
 	msec := binary.LittleEndian.Uint16(buffer[14:16])
 
 	result := time.Date(int(year), time.Month(month),
-		int(day), int(hour), int(min), int(sec), int(msec), time.UTC)
+		int(day), int(hour), int(min), int(sec), int(msec)*int(time.Millisecond), time.UTC)
 	return result.String()
 }
 
