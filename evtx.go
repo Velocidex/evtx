@@ -798,8 +798,12 @@ func ParseTemplateInstance(ctx *ParseContext) bool {
 
 		case 0x01: // String
 			arg_values[idx] = string(UTF16LEToUTF8(ctx.ConsumeBytes(arg.argLen)))
+		case 0x03: // int8_t
+			arg_values[idx] = int8(ctx.ConsumeUint8())
 		case 0x04: // uint8_t
 			arg_values[idx] = ctx.ConsumeUint8()
+		case 0x05: // int16_t
+			arg_values[idx] = int16(ctx.ConsumeUint16())
 		case 0x06: // uint16_t
 			arg_values[idx] = ctx.ConsumeUint16()
 		case 0x07: //int32_t
