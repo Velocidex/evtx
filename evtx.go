@@ -98,6 +98,7 @@ func (self *EventRecord) Parse(ctx *ParseContext) {
 	ParseBinXML(ctx, !TemplateContext)
 
 	self.Event = template.Expand(nil)
+	normalizeInlineEventData(template, self.Event)
 }
 
 func NewEventRecord(ctx *ParseContext, chunk *Chunk) (*EventRecord, error) {
