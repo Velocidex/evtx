@@ -121,10 +121,55 @@ func NormalizeEventData(expanded interface{}) {
 
 		value, pres := item_map.Get("Value")
 		if !pres {
-			return
+			// Anything besides the name (e.g. nested XML), or next
+			// to the Data (e.g. Binary) would be lost.
+			if item_map.Len() != 1 || event_data_map.Len() != 1 {
+				return
+			}
+
+			// Only the name is left when the element is empty. Keep
+			// an empty string so the following items are still at
+			// the right position for the message.
+			_, pres = result.Get(name)
+			if pres {
+				continue
+			}
+			value = ""
 		}
 		result.Set(name, value)
 	}
 
-	data.Set("EventData", result)
+	data.Update("EventData", result)
+}
+
+// Some records are written without a template, so their EventData does
+// not go through ParseTemplateInstance and has to be normalized once the
+// record is expanded. An EventData from a template is a literal and is
+// not found here, so nothing is normalized twice.
+func normalizeInlineEventData(root *TemplateNode, expanded interface{}) {
+	node := root
+	for _, name := range []string{"Event", "EventData"} {
+		if node.NestedDict == nil {
+			return
+		}
+		child, pres := node.NestedDict.Get(name)
+		if !pres {
+			return
+		}
+		node = child.(*TemplateNode)
+	}
+
+	// Anything next to the Data (e.g. Binary) would be lost.
+	if node.NestedDict == nil || node.NestedDict.Len() != 1 {
+		return
+	}
+
+	record, ok := expanded.(*ordereddict.Dict)
+	if !ok {
+		return
+	}
+	event, pres := ordereddict.GetMap(record, "Event")
+	if pres {
+		NormalizeEventData(event)
+	}
 }
